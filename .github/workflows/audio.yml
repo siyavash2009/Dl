@@ -1,0 +1,62 @@
+name: Download audio
+
+on:
+  workflow_dispatch:
+    inputs:
+      links_file:
+        description: "links file in repo"
+        default: "links.txt"
+
+jobs:
+  audio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      # fdk runtime lib (needed every run, also when ffmpeg comes from cache)
+      - name: Install libfdk-aac
+        run: |
+          sudo add-apt-repository -y multiverse
+          sudo apt-get update
+          sudo apt-get install -y libfdk-aac2
+
+      - name: Cache ffmpeg (with fdk-aac)
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/ffmpeg-fdk
+          key: ffmpeg-n7.1.1-fdk-ubuntu2404-v1
+
+      # first run only (~5-10 min). next runs use cache.
+      - name: Build ffmpeg with libfdk_aac
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y build-essential nasm pkg-config libfdk-aac-dev libssl-dev
+          git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git
+          cd FFmpeg
+          ./configure --prefix="$HOME/ffmpeg-fdk" \
+            --enable-nonfree --enable-libfdk-aac --enable-openssl \
+            --disable-doc --disable-ffplay
+          make -j"$(nproc)"
+          make install
+
+      - name: Check encoder
+        run: |
+          echo "$HOME/ffmpeg-fdk/bin" >> "$GITHUB_PATH"
+          "$HOME/ffmpeg-fdk/bin/ffmpeg" -hide_banner -encoders | grep libfdk_aac
+
+      - name: Download audio
+        env:
+          OUT_DIR: ${{ github.workspace }}/out
+          LINKS: ${{ inputs.links_file }}
+        run: bash dl.sh "$LINKS"
+
+      - name: Upload audio
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audio
+          path: out/*.aac
+          retention-days: 7
+          
