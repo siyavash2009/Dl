@@ -7,6 +7,9 @@ on:
         description: "links file in repo"
         default: "links.txt"
 
+env:
+  FFMPEG_TAG: n7.1.1   # if jpg-segment error again, try n8.0
+
 jobs:
   audio:
     runs-on: ubuntu-24.04
@@ -26,14 +29,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/ffmpeg-fdk
-          key: ffmpeg-n7.1.1-fdk-ubuntu2404-v1
+          key: ffmpeg-${{ env.FFMPEG_TAG }}-fdk-ubuntu2404-v1
 
       # first run only (~5-10 min). next runs use cache.
       - name: Build ffmpeg with libfdk_aac
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get install -y build-essential nasm pkg-config libfdk-aac-dev libssl-dev
-          git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git
+          git clone --depth 1 --branch "$FFMPEG_TAG" https://github.com/FFmpeg/FFmpeg.git
           cd FFmpeg
           ./configure --prefix="$HOME/ffmpeg-fdk" \
             --enable-nonfree --enable-libfdk-aac --enable-openssl \
@@ -59,4 +62,3 @@ jobs:
           name: audio
           path: out/*.aac
           retention-days: 7
-          
