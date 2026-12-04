@@ -27,8 +27,11 @@ else
 fi
 
 # link is HLS playlist (x-mpegURL) without .m3u8 name: allow all segment types
-HLS=(-allowed_extensions ALL -allowed_segment_extensions ALL -extension_picky 0 \
-     -protocol_whitelist file,http,https,tcp,tls,crypto,data)
+HLS=(-allowed_extensions ALL -protocol_whitelist file,http,https,tcp,tls,crypto,data)
+# newer ffmpeg has extra options. add only if this ffmpeg knows them.
+HLSHELP=$(ffmpeg -hide_banner -h demuxer=hls 2>&1)
+printf '%s' "$HLSHELP" | grep -q allowed_segment_extensions && HLS+=(-allowed_segment_extensions ALL)
+printf '%s' "$HLSHELP" | grep -q extension_picky && HLS+=(-extension_picky 0)
 
 fmt() { printf '%02d:%02d:%02d' $(($1/3600)) $(($1%3600/60)) $(($1%60)); }
 
