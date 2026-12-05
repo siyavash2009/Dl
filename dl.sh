@@ -72,6 +72,18 @@ bar() {
   done
 }
 
+# cookie header from a curl cookie jar (name=value; ...)
+cookie_from_jar() {
+  awk -F'\t' '/^#HttpOnly_/{sub(/^#HttpOnly_/,"")} !/^#/ && NF>=7 {printf "%s=%s; ",$6,$7}' "$1" 2>/dev/null | sed 's/; $//'
+}
+
+# show what the server answers (status + a few headers)
+diag() {  # url referer cookie
+  echo "    --- diag: $1"
+  curl -sS -m 20 -o /dev/null -D - -A "$UA" -H "Referer: $2" ${3:+-H "Cookie: $3"} "$1" 2>&1 \
+    | tr -d '\r' | grep -iE '^(HTTP|server|cf-|set-cookie|location|content-type|x-)|curl:' | head -n 12 | cut -c1-160 | sed 's/^/    /'
+}
+
 n=0; ok=0; fail=0
 
 while IFS= read -r line <&3 || [ -n "$line" ]; do
@@ -106,9 +118,28 @@ while IFS= read -r line <&3 || [ -n "$line" ]; do
 
   # headers: link itself as Referer + its Origin
   origin=$(printf '%s' "$url" | sed -E 's#^(https?://[^/]+).*#\1#')
+
+  # master link: .../mm/tt../s1/e01/... -> .../vs/tt../s1/e01
+  # open it first: take its cookies, use it as Referer
+  ref="$url"; cookie=""; master=""
+  if [[ $url =~ ^(https?://[^/]+)/mm/(tt[0-9]+/[sS][0-9]+/[eE][0-9]+)/ ]]; then
+    master="${BASH_REMATCH[1]}/vs/${BASH_REMATCH[2]}"
+    ref="$master"
+    if command -v curl >/dev/null; then
+      jar="$TMPDIR/cookies.txt"; : > "$jar"
+      curl -sS -L -m 30 -o /dev/null -D "$TMPDIR/master_hdr.txt" -c "$jar" \
+           -A "$UA" -H "Referer: $master" "$master" 2>/dev/null
+      cookie=$(cookie_from_jar "$jar")
+      echo "    master: $(tr -d '\r' < "$TMPDIR/master_hdr.txt" | grep -m1 '^HTTP' | cut -c1-40)  cookies: $(printf '%s' "$cookie" | tr ';' '\n' | grep -c '=')"
+    fi
+  fi
+
   H=""
-  printf '%s' "$EXTRA" | grep -qi '^referer:' || H+="Referer: $url"$'\r\n'
+  printf '%s' "$EXTRA" | grep -qi '^referer:' || H+="Referer: $ref"$'\r\n'
   printf '%s' "$EXTRA" | grep -qi '^origin:'  || H+="Origin: $origin"$'\r\n'
+  if [ -n "$cookie" ] && ! printf '%s' "$EXTRA" | grep -qi '^cookie:'; then
+    H+="Cookie: $cookie"$'\r\n'
+  fi
   H+="$EXTRA"
 
   echo "[$n] $name  <-  $url"
@@ -158,6 +189,11 @@ while IFS= read -r line <&3 || [ -n "$line" ]; do
     rm -f "$file.part"
     echo "FAIL: $url"
     tail -n 5 "$TMPDIR/ff_err.txt" | cut -c1-200 | sed 's/^/    /'
+    if [ -z "$DIAG_DONE" ] && command -v curl >/dev/null; then
+      DIAG_DONE=1
+      [ -n "$master" ] && diag "$master" "$master" ""
+      diag "$url" "$ref" "$cookie"
+    fi
     fail=$((fail+1))
   fi
 done 3< "$LIST"
